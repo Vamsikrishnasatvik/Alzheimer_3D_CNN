@@ -1,0 +1,25 @@
+# Virtual environment
+oasis-env/
+venv/
+
+# Datasets (very large)
+oasis_raw/
+oasis_nifti/
+oasis_dataset/
+oasis_processed/
+oasis_splits/
+
+# Model checkpoints
+*.pth
+*.pt
+
+# Grad-CAM outputs
+gradcam_outputs/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# OS / Editor files
+.DS_Store
+.vscode/

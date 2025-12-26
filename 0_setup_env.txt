@@ -1,0 +1,25 @@
+PROJECT: Alzheimer’s Disease Detection using MRI + 3D CNN + Grad-CAM
+
+ENVIRONMENT SETUP (WINDOWS)
+
+1. Install Python 3.9 or 3.10 (64-bit)
+   https://www.python.org/downloads/
+
+2. Create virtual environment:
+   python -m venv oasis-env
+
+3. Activate environment:
+   .\oasis-env\Scripts\Activate.ps1
+
+4. Install required packages:
+   pip install numpy pandas scikit-learn nibabel torch torchvision tqdm matplotlib
+
+5. Verify installation:
+   python -c "import torch, nibabel, numpy; print('Environment OK')"
+
+DATASET:
+- OASIS-1 (Cross-sectional)
+- MRI format converted to NIfTI (.nii.gz)
+
+PROJECT PIPELINE:
+RAW IMG → NIFTI → LABEL → PREPROCESS → SPLIT → 3D CNN → EVALUATION → GRAD-CAM
