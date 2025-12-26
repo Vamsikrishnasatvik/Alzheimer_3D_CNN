@@ -1,26 +1,32 @@
-RUN ORDER (DO NOT CHANGE)
+README_RUN_ORDER.txt
 
-1. Setup environment
-   Refer: 0_setup_env.txt
+Step 0:
+Set up Python virtual environment and install dependencies.
 
-2. Convert OASIS RAW (.img/.hdr) to NIfTI
-   python 1_convert_to_nifti.py
+Step 1:
+Run 1_convert_to_nifti.py
+Converts OASIS raw MRI files to NIfTI format.
 
-3. Create labeled dataset (AD vs CN)
-   python 2_create_labelled_dataset.py
+Step 2:
+Run 2_create_labelled_dataset.py
+Creates AD and CN folders based on clinical labels.
 
-4. Preprocess MRI volumes (resize + normalize)
-   python 3_preprocess_oasis.py
+Step 3:
+Run 3_preprocess_oasis.py
+Resizes and normalizes MRI volumes for 3D CNN input.
 
-5. Create train/val/test splits
-   python 4_make_splits.py
+Step 4:
+Run 4_make_splits.py
+Creates train/validation/test splits at subject level.
 
-6. Test dataset loader
-   python test_loader.py
+Step 5:
+Run train_3dcnn.py
+Trains the 3D CNN model.
 
-7. Train 3D CNN
-   python train_3dcnn.py
+Step 6:
+Run evaluate_model.py
+Evaluates model performance on test data.
 
-OPTIONAL:
-- inspect_sample.py → inspect MRI statistics
-- check_processed_nan.py → check NaN/Inf in data
+Step 7:
+Run gradcam_3d.py
+Generates Grad-CAM visualizations for explainability.
