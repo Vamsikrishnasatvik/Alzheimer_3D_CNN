@@ -1,73 +1,60 @@
 """
 2_create_labelled_dataset.py
-
-FINAL, ROBUST VERSION
-Handles hidden Unicode issues in OASIS CSV IDs
+Create CN / MCI / AD dataset using OASIS CSV and converted NIfTI files
 """
 
 import os
 import shutil
 import pandas as pd
-import re
 
-# =========================
-# PATHS
-# =========================
+# ========================
+# PATH CONFIG
+# ========================
 NIFTI_ROOT = os.path.expanduser(r"~\oasis_nifti")
-CSV_PATH = os.path.join(NIFTI_ROOT, "oasis_cross-sectional.csv")
+CSV_PATH = r"C:\Users\Student\oasis_nifti\oasis_cross-sectional.csv"
+OUTPUT_ROOT = os.path.expanduser(r"~\oasis_dataset")
 
-OUT_ROOT = os.path.expanduser(r"~\oasis_dataset")
-AD_DIR = os.path.join(OUT_ROOT, "AD")
-CN_DIR = os.path.join(OUT_ROOT, "CN")
+# ========================
+# SETUP OUTPUT DIRS
+# ========================
+for cls in ["CN", "MCI", "AD"]:
+    os.makedirs(os.path.join(OUTPUT_ROOT, cls), exist_ok=True)
 
-os.makedirs(AD_DIR, exist_ok=True)
-os.makedirs(CN_DIR, exist_ok=True)
-
-# =========================
+# ========================
 # LOAD CSV
-# =========================
+# ========================
 df = pd.read_csv(CSV_PATH)
-
 print("CSV loaded")
 print("Total rows:", len(df))
 
-# =========================
-# BUILD LABEL MAP (LIST)
-# =========================
-label_rows = []
-
-for _, row in df.iterrows():
-    cdr = row["CDR"]
-    if cdr == 0:
-        label_rows.append((row["ID"], 0))   # CN
-    elif cdr >= 0.5:
-        label_rows.append((row["ID"], 1))   # AD
-
-print("Labelled subjects:", len(label_rows))
-
-# =========================
-# COPY MRI FILES
-# =========================
 copied = 0
 skipped = 0
+labelled = 0
 
-for fname in os.listdir(NIFTI_ROOT):
-    if not fname.endswith(".nii.gz"):
+# ========================
+# PROCESS SUBJECTS
+# ========================
+for _, row in df.iterrows():
+    subj_id = row["ID"]
+    cdr = row["CDR"]
+
+    if cdr == 0:
+        label = "CN"
+    elif cdr == 0.5:
+        label = "MCI"
+    elif cdr >= 1:
+        label = "AD"
+    else:
         continue
 
-    # Extract OAS1_XXXX using regex (SAFE)
-    m = re.match(r"(OAS1_\d{4})", fname)
-    if not m:
-        skipped += 1
-        continue
+    labelled += 1
 
-    file_subj_id = m.group(1)
-
+    # find matching nifti file
     matched = False
-    for csv_id, label in label_rows:
-        if str(csv_id).startswith(file_subj_id):
-            src = os.path.join(NIFTI_ROOT, fname)
-            dst = os.path.join(AD_DIR if label == 1 else CN_DIR, fname)
+    for f in os.listdir(NIFTI_ROOT):
+        if f.startswith(subj_id) and f.endswith(".nii.gz"):
+            src = os.path.join(NIFTI_ROOT, f)
+            dst = os.path.join(OUTPUT_ROOT, label, f)
             shutil.copy2(src, dst)
             copied += 1
             matched = True
@@ -76,8 +63,12 @@ for fname in os.listdir(NIFTI_ROOT):
     if not matched:
         skipped += 1
 
+# ========================
+# SUMMARY
+# ========================
 print("=" * 50)
 print("Dataset creation complete")
+print("Labelled subjects:", labelled)
 print("Copied MRI files:", copied)
 print("Skipped MRI files:", skipped)
-print("Output folder:", OUT_ROOT)
+print("Output folder:", OUTPUT_ROOT)

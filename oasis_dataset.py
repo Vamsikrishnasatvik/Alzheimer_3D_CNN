@@ -1,33 +1,31 @@
+# oasis_dataset.py
 import os
-import re
 import torch
 import nibabel as nib
-import numpy as np
 from torch.utils.data import Dataset
 
+LABEL_MAP = {"CN": 0, "MCI": 1, "AD": 2}
 
 class OasisMRIDataset(Dataset):
-    """
-    Loads preprocessed OASIS MRI volumes for 3D CNN
-    """
-
-    def __init__(self, processed_root, split_file):
+    def __init__(self, root_dir, split_file=None):
         self.samples = []
 
-        with open(split_file, "r") as f:
-            subjects = set(line.strip() for line in f)
+        allowed_subjects = None
+        if split_file:
+            with open(split_file) as f:
+                allowed_subjects = set(line.strip() for line in f)
 
-        for label, y in [("CN", 0), ("AD", 1)]:
-            folder = os.path.join(processed_root, label)
-            for fname in os.listdir(folder):
-                if not fname.endswith("_proc.nii.gz"):
-                    continue
+        for cls, label in LABEL_MAP.items():
+            cls_dir = os.path.join(root_dir, cls)
+            if not os.path.exists(cls_dir):
+                continue
 
-                m = re.match(r"(OAS1_\d{4})", fname)
-                if m and m.group(1) in subjects:
-                    self.samples.append(
-                        (os.path.join(folder, fname), y, m.group(1))
-                    )
+            for f in os.listdir(cls_dir):
+                if f.endswith("_proc.nii.gz"):
+                    subj = f.split("_MR")[0]
+                    if allowed_subjects and subj not in allowed_subjects:
+                        continue
+                    self.samples.append((os.path.join(cls_dir, f), label, subj))
 
         print(f"Loaded {len(self.samples)} MRI volumes")
 
@@ -35,12 +33,7 @@ class OasisMRIDataset(Dataset):
         return len(self.samples)
 
     def __getitem__(self, idx):
-        path, label, subject = self.samples[idx]
-
-        img = nib.load(path).get_fdata().astype(np.float32)
-        img = np.nan_to_num(img)
-
-        img = torch.from_numpy(img).unsqueeze(0)  # (1, D, H, W)
-        label = torch.tensor(label, dtype=torch.long)
-
-        return img, label, subject
+        path, label, subj = self.samples[idx]
+        data = nib.load(path).get_fdata().astype("float32")
+        data = torch.from_numpy(data).unsqueeze(0)
+        return data, label, subj

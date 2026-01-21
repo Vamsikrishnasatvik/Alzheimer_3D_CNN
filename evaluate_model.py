@@ -1,99 +1,112 @@
 import os
-import torch
+from xml.parsers.expat import model
 import numpy as np
-from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, confusion_matrix, classification_report
+from collections import defaultdict
+
+import torch
 from torch.utils.data import DataLoader
+
+from sklearn.metrics import (
+    accuracy_score,
+    precision_score,
+    recall_score,
+    f1_score,
+    confusion_matrix,
+    classification_report
+)
 
 from oasis_dataset import OasisMRIDataset
 from train_3dcnn import Small3DCNN
 
+# =========================
+# CONFIG
+# =========================
+DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
+DATA_ROOT = os.path.expanduser(r"~\oasis_processed")
+SPLIT_ROOT = os.path.expanduser(r"~\oasis_splits")
+MODEL_PATH = "best_3dcnn.pth"
+
+CLASS_NAMES = ["CN", "MCI", "AD"]
+
+# =========================
+# EVALUATION
+# =========================
 def evaluate():
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    test_ds = OasisMRIDataset(DATA_ROOT, os.path.join(SPLIT_ROOT, "test.txt"))
+    test_loader = DataLoader(test_ds, batch_size=1, shuffle=False, num_workers=0)
 
-    # =============================
-    # Load test dataset
-    # =============================
-    test_ds = OasisMRIDataset(
-        os.path.expanduser(r"~\oasis_processed"),
-        os.path.expanduser(r"~\oasis_splits\test.txt")
-    )
-    test_loader = DataLoader(test_ds, batch_size=1, shuffle=False)
+    print(f"Loaded {len(test_ds)} MRI volumes")
 
-    # =============================
-    # Load trained model
-    # =============================
-    model = Small3DCNN().to(device)
-    model.load_state_dict(torch.load("best_3dcnn.pth", map_location=device))
+    # Load model
+    model = Small3DCNN().to(DEVICE)
+    checkpoint = torch.load(MODEL_PATH, map_location=DEVICE)
+    model.load_state_dict(checkpoint["model_state"])
     model.eval()
 
     y_true = []
     y_pred = []
     subjects = []
 
-    # =============================
-    # Inference
-    # =============================
+    # =========================
+    # SCAN-LEVEL
+    # =========================
     with torch.no_grad():
         for x, y, subj in test_loader:
-            x = x.to(device)
+            x = x.to(DEVICE)
             logits = model(x)
-            pred = torch.argmax(logits, dim=1).cpu().item()
+            pred = torch.argmax(logits, dim=1).item()
 
             y_true.append(y.item())
             y_pred.append(pred)
             subjects.append(subj[0])
 
-    # =============================
-    # Metrics (scan-level)
-    # =============================
-    acc = accuracy_score(y_true, y_pred)
-    prec = precision_score(y_true, y_pred)
-    rec = recall_score(y_true, y_pred)
-    f1 = f1_score(y_true, y_pred)
-    cm = confusion_matrix(y_true, y_pred)
-
     print("\n========== SCAN-LEVEL EVALUATION ==========")
-    print(f"Accuracy  : {acc:.4f}")
-    print(f"Precision : {prec:.4f}")
-    print(f"Recall    : {rec:.4f}")
-    print(f"F1-score  : {f1:.4f}")
+
+    print("Accuracy  :", accuracy_score(y_true, y_pred))
+    print("Precision :", precision_score(y_true, y_pred, average="macro", zero_division=0))
+    print("Recall    :", recall_score(y_true, y_pred, average="macro", zero_division=0))
+    print("F1-score  :", f1_score(y_true, y_pred, average="macro", zero_division=0))
+
     print("\nConfusion Matrix:")
-    print(cm)
+    print(confusion_matrix(y_true, y_pred))
 
     print("\nClassification Report:")
-    print(classification_report(y_true, y_pred, target_names=["CN", "AD"]))
+    print(classification_report(
+        y_true,
+        y_pred,
+        target_names=CLASS_NAMES,
+        zero_division=0
+    ))
 
-    # =============================
-    # Subject-level voting
-    # =============================
-    subj_dict = {}
+    # =========================
+    # SUBJECT-LEVEL
+    # =========================
+    subj_true = defaultdict(list)
+    subj_pred = defaultdict(list)
 
-    for s, p in zip(subjects, y_pred):
-        subj_dict.setdefault(s, []).append(p)
+    for yt, yp, sid in zip(y_true, y_pred, subjects):
+        subj_true[sid].append(yt)
+        subj_pred[sid].append(yp)
 
-    subj_true = []
-    subj_pred = []
+    final_true = []
+    final_pred = []
 
-    for s, preds in subj_dict.items():
-        vote = int(np.mean(preds) >= 0.5)
-        subj_pred.append(vote)
-
-        # ground truth from first scan
-        idx = subjects.index(s)
-        subj_true.append(y_true[idx])
-
-    subj_acc = accuracy_score(subj_true, subj_pred)
-    subj_prec = precision_score(subj_true, subj_pred)
-    subj_rec = recall_score(subj_true, subj_pred)
-    subj_f1 = f1_score(subj_true, subj_pred)
+    for sid in subj_true:
+        # true label is same across scans
+        final_true.append(subj_true[sid][0])
+        # prediction = majority vote
+        final_pred.append(np.bincount(subj_pred[sid]).argmax())
 
     print("\n========== SUBJECT-LEVEL EVALUATION ==========")
-    print(f"Accuracy  : {subj_acc:.4f}")
-    print(f"Precision : {subj_prec:.4f}")
-    print(f"Recall    : {subj_rec:.4f}")
-    print(f"F1-score  : {subj_f1:.4f}")
 
+    print("Accuracy  :", accuracy_score(final_true, final_pred))
+    print("Precision :", precision_score(final_true, final_pred, average="macro", zero_division=0))
+    print("Recall    :", recall_score(final_true, final_pred, average="macro", zero_division=0))
+    print("F1-score  :", f1_score(final_true, final_pred, average="macro", zero_division=0))
 
+# =========================
+# MAIN
+# =========================
 if __name__ == "__main__":
     evaluate()
