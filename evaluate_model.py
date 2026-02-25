@@ -1,18 +1,14 @@
 import os
-from xml.parsers.expat import model
 import numpy as np
 from collections import defaultdict
 
 import torch
 from torch.utils.data import DataLoader
-
 from sklearn.metrics import (
     accuracy_score,
     precision_score,
     recall_score,
-    f1_score,
-    confusion_matrix,
-    classification_report
+    f1_score
 )
 
 from oasis_dataset import OasisMRIDataset
@@ -28,25 +24,21 @@ SPLIT_ROOT = os.path.expanduser(r"~\oasis_splits")
 MODEL_PATH = "best_3dcnn.pth"
 
 CLASS_NAMES = ["CN", "MCI", "AD"]
+os.makedirs("outputs", exist_ok=True)
 
 # =========================
 # EVALUATION
 # =========================
 def evaluate():
     test_ds = OasisMRIDataset(DATA_ROOT, os.path.join(SPLIT_ROOT, "test.txt"))
-    test_loader = DataLoader(test_ds, batch_size=1, shuffle=False, num_workers=0)
+    test_loader = DataLoader(test_ds, batch_size=1, shuffle=False)
 
-    print(f"Loaded {len(test_ds)} MRI volumes")
-
-    # Load model
     model = Small3DCNN().to(DEVICE)
     checkpoint = torch.load(MODEL_PATH, map_location=DEVICE)
     model.load_state_dict(checkpoint["model_state"])
     model.eval()
 
-    y_true = []
-    y_pred = []
-    subjects = []
+    y_true, y_pred, y_probs, subjects = [], [], [], []
 
     # =========================
     # SCAN-LEVEL
@@ -55,29 +47,18 @@ def evaluate():
         for x, y, subj in test_loader:
             x = x.to(DEVICE)
             logits = model(x)
-            pred = torch.argmax(logits, dim=1).item()
+            probs = torch.softmax(logits, dim=1)
 
             y_true.append(y.item())
-            y_pred.append(pred)
+            y_pred.append(probs.argmax(1).item())
+            y_probs.append(probs.cpu().numpy()[0])
             subjects.append(subj[0])
 
-    print("\n========== SCAN-LEVEL EVALUATION ==========")
-
-    print("Accuracy  :", accuracy_score(y_true, y_pred))
-    print("Precision :", precision_score(y_true, y_pred, average="macro", zero_division=0))
-    print("Recall    :", recall_score(y_true, y_pred, average="macro", zero_division=0))
-    print("F1-score  :", f1_score(y_true, y_pred, average="macro", zero_division=0))
-
-    print("\nConfusion Matrix:")
-    print(confusion_matrix(y_true, y_pred))
-
-    print("\nClassification Report:")
-    print(classification_report(
-        y_true,
-        y_pred,
-        target_names=CLASS_NAMES,
-        zero_division=0
-    ))
+    print("\n========== SCAN-LEVEL ==========")
+    print("Accuracy :", accuracy_score(y_true, y_pred))
+    print("Precision:", precision_score(y_true, y_pred, average="macro"))
+    print("Recall   :", recall_score(y_true, y_pred, average="macro"))
+    print("F1-score :", f1_score(y_true, y_pred, average="macro"))
 
     # =========================
     # SUBJECT-LEVEL
@@ -93,20 +74,26 @@ def evaluate():
     final_pred = []
 
     for sid in subj_true:
-        # true label is same across scans
         final_true.append(subj_true[sid][0])
-        # prediction = majority vote
         final_pred.append(np.bincount(subj_pred[sid]).argmax())
 
-    print("\n========== SUBJECT-LEVEL EVALUATION ==========")
+    print("\n========== SUBJECT-LEVEL ==========")
+    print("Accuracy :", accuracy_score(final_true, final_pred))
+    print("Precision:", precision_score(final_true, final_pred, average="macro"))
+    print("Recall   :", recall_score(final_true, final_pred, average="macro"))
+    print("F1-score :", f1_score(final_true, final_pred, average="macro"))
 
-    print("Accuracy  :", accuracy_score(final_true, final_pred))
-    print("Precision :", precision_score(final_true, final_pred, average="macro", zero_division=0))
-    print("Recall    :", recall_score(final_true, final_pred, average="macro", zero_division=0))
-    print("F1-score  :", f1_score(final_true, final_pred, average="macro", zero_division=0))
+    # =========================
+    # SAVE OUTPUTS FOR GRAPHS
+    # =========================
+    np.savez(
+        "outputs/metrics.npz",
+        y_true=np.array(y_true),
+        y_pred=np.array(y_pred),
+        y_probs=np.array(y_probs)
+    )
 
-# =========================
-# MAIN
-# =========================
+    print("\n✅ Evaluation results saved to outputs/metrics.npz")
+
 if __name__ == "__main__":
     evaluate()

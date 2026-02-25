@@ -5,14 +5,8 @@
 import os
 import nibabel as nib
 
-# ======================================================
-# PATH CONFIGURATION (UPDATED FOR DOWNLOADS FOLDER)
-# ======================================================
-
-# If your Downloads folder contains disc1, disc2, ...
 RAW_ROOT = os.path.expanduser(r"~\Downloads")
 
-# Output folder (will be created automatically)
 OUT_ROOT = os.path.expanduser(r"~\oasis_nifti")
 
 os.makedirs(OUT_ROOT, exist_ok=True)

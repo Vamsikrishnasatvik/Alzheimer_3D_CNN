@@ -21,6 +21,8 @@ DATA_ROOT = os.path.expanduser(r"~\oasis_processed")
 SPLIT_ROOT = os.path.expanduser(r"~\oasis_splits")
 MODEL_SAVE_PATH = "best_3dcnn.pth"
 
+os.makedirs("outputs", exist_ok=True)
+
 # ======================
 # MODEL
 # ======================
@@ -61,47 +63,43 @@ def train():
     train_ds = OasisMRIDataset(DATA_ROOT, os.path.join(SPLIT_ROOT, "train.txt"))
     val_ds   = OasisMRIDataset(DATA_ROOT, os.path.join(SPLIT_ROOT, "val.txt"))
 
-    print(f"Loaded {len(train_ds)} MRI volumes (train)")
-    print(f"Loaded {len(val_ds)} MRI volumes (val)")
-
-    train_loader = DataLoader(train_ds, batch_size=BATCH_SIZE, shuffle=True, num_workers=0)
-    val_loader   = DataLoader(val_ds, batch_size=1, shuffle=False, num_workers=0)
+    train_loader = DataLoader(train_ds, batch_size=BATCH_SIZE, shuffle=True)
+    val_loader   = DataLoader(val_ds, batch_size=1, shuffle=False)
 
     # ----------------------
-    # Class weights (stable)
+    # Class weights
     # ----------------------
     labels = [sample[1] for sample in train_ds.samples]
     class_counts = np.bincount(labels, minlength=NUM_CLASSES)
 
-    total = class_counts.sum()
-    class_weights = total / (class_counts + 1e-6)
-    class_weights = class_weights / class_weights.mean()
-
-    class_weights = torch.tensor(class_weights, dtype=torch.float32).to(DEVICE)
-
-    print("Class counts:", class_counts)
-    print("Class weights:", class_weights.tolist())
+    weights = class_counts.sum() / (class_counts + 1e-6)
+    weights = weights / weights.mean()
+    weights = torch.tensor(weights, dtype=torch.float32).to(DEVICE)
 
     # ----------------------
     # Setup
     # ----------------------
-    model = Small3DCNN(num_classes=NUM_CLASSES).to(DEVICE)
-    criterion = nn.CrossEntropyLoss(weight=class_weights)
+    model = Small3DCNN(NUM_CLASSES).to(DEVICE)
+    criterion = nn.CrossEntropyLoss(weight=weights)
     optimizer = optim.Adam(model.parameters(), lr=LR)
 
     best_val_acc = 0.0
+
+    train_losses = []
+    train_accs = []
+    val_accs = []
 
     # ======================
     # EPOCH LOOP
     # ======================
     for epoch in range(1, EPOCHS + 1):
         model.train()
+        correct = 0
+        total = 0
         running_loss = 0.0
 
-        pbar = tqdm(train_loader, desc=f"Epoch {epoch}/{EPOCHS}")
-        for x, y, _ in pbar:
-            x = x.to(DEVICE)
-            y = y.to(DEVICE)
+        for x, y, _ in tqdm(train_loader, desc=f"Epoch {epoch}/{EPOCHS}"):
+            x, y = x.to(DEVICE), y.to(DEVICE)
 
             optimizer.zero_grad()
             logits = model(x)
@@ -110,9 +108,11 @@ def train():
             optimizer.step()
 
             running_loss += loss.item()
-            pbar.set_postfix(loss=loss.item())
+            correct += (logits.argmax(1) == y).sum().item()
+            total += y.size(0)
 
-        avg_loss = running_loss / len(train_loader)
+        train_loss = running_loss / len(train_loader)
+        train_acc = correct / total
 
         # ======================
         # VALIDATION
@@ -123,31 +123,35 @@ def train():
 
         with torch.no_grad():
             for x, y, _ in val_loader:
-                x = x.to(DEVICE)
-                y = y.to(DEVICE)
-
-                logits = model(x)
-                preds = torch.argmax(logits, dim=1)
-
+                x, y = x.to(DEVICE), y.to(DEVICE)
+                preds = model(x).argmax(1)
                 correct += (preds == y).sum().item()
                 total += y.size(0)
 
         val_acc = correct / total
 
-        print(f"Epoch {epoch} | Train loss: {avg_loss:.4f} | Val acc: {val_acc:.4f}")
+        train_losses.append(train_loss)
+        train_accs.append(train_acc)
+        val_accs.append(val_acc)
 
-        # Save best
+        print(f"Epoch {epoch} | Train Loss {train_loss:.4f} | "
+              f"Train Acc {train_acc:.4f} | Val Acc {val_acc:.4f}")
+
         if val_acc > best_val_acc:
             best_val_acc = val_acc
-            torch.save({
-                "model_state": model.state_dict(),
-                "num_classes": NUM_CLASSES
-            }, MODEL_SAVE_PATH)
+            torch.save({"model_state": model.state_dict()}, MODEL_SAVE_PATH)
 
-    print("Training completed. Best val acc:", best_val_acc)
+    # ======================
+    # SAVE CURVES
+    # ======================
+    np.savez(
+        "outputs/train_curves.npz",
+        train_loss=train_losses,
+        train_acc=train_accs,
+        val_acc=val_accs
+    )
 
-# ======================
-# ENTRY
-# ======================
+    print("Training completed. Best Val Acc:", best_val_acc)
+
 if __name__ == "__main__":
     train()
